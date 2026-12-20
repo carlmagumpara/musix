@@ -20,6 +20,11 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("/data")
 
+    # Optional built-frontend directory for single-container deployments such
+    # as Render.com, where FastAPI serves the SPA on the same origin as /api.
+    # Local Docker Compose leaves this unset and uses the Nginx frontend image.
+    static_dir: Path | None = None
+
     # Upload and validation limits
     max_file_size_mb: int = Field(default=50, ge=1, le=2048)
     min_duration_seconds: float = Field(default=1.0, gt=0)

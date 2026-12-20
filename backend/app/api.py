@@ -19,6 +19,7 @@ from .cleanup import expire_job, is_valid_job_id, job_outputs_dir, job_source_di
 from .config import Settings, get_settings
 from .db import JobStore
 from .errors import AppError
+from .frontend import mount_frontend
 from .pipeline import MUSIC_FILENAME, VOICE_FILENAME
 from .schemas import JobError, JobOutput, JobResponse, PublicConfig
 from .validation import (
@@ -34,6 +35,22 @@ logger = logging.getLogger("musix.api")
 DOWNLOAD_FILES = {"voice": VOICE_FILENAME, "music": MUSIC_FILENAME}
 CHUNK_SIZE = 1024 * 1024
 MULTIPART_OVERHEAD_ALLOWANCE = 2 * 1024 * 1024
+
+# Mirrors frontend/nginx-security-headers.conf for the single-container Render
+# image, where FastAPI serves the SPA without Nginx in front.
+FRONTEND_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
+        "font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+        "frame-ancestors 'none'"
+    ),
+}
 
 
 def _iso(timestamp: float | None) -> datetime | None:
@@ -137,10 +154,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             response = JSONResponse(AppError("INTERNAL_ERROR").body(), status_code=500)
         response.headers["X-Request-ID"] = request_id
+        if settings.static_dir is not None:
+            for name, value in FRONTEND_SECURITY_HEADERS.items():
+                response.headers.setdefault(name, value)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         if request.url.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
+        elif settings.static_dir is not None:
+            if request.url.path.startswith("/assets/"):
+                response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+            elif request.url.path == "/favicon.svg":
+                response.headers.setdefault("Cache-Control", "public, max-age=86400")
+            else:
+                response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     @app.exception_handler(AppError)
@@ -317,5 +344,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         remove_job_artifacts(settings, job_id)
         store.mark_expired(job_id)
         return Response(status_code=204)
+
+    if settings.static_dir is not None:
+        mount_frontend(app, settings.static_dir)
 
     return app

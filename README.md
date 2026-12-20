@@ -49,6 +49,26 @@ MUSIX_WEB_PORT=8080
 
 There is **no built-in user authentication or TLS**. If you bind beyond localhost, put Musix behind an authenticated HTTPS reverse proxy/firewall.
 
+### Deploy to Render.com
+
+The repository includes a Render Blueprint (`render.yaml`) and a root `Dockerfile` for a single-service deployment.
+
+Render persistent disks attach to **one service only** and cannot be shared between a web service and a background worker. Because Musix keeps its SQLite queue and audio files together under `MUSIX_DATA_DIR` (`/data`), the Render image runs the API, the single Demucs worker, and the built React UI in one container. In this mode FastAPI serves the SPA directly (with the same security headers as the Nginx config) and the entrypoint binds to `0.0.0.0:$PORT`; the local Compose stack with Nginx + separate api/worker containers is unchanged.
+
+1. Push this repository to GitHub, GitLab, or Bitbucket.
+2. In the Render Dashboard, choose **New → Blueprint** and select the repository. Render reads `render.yaml` and creates the `musix` web service with a 10 GB persistent disk mounted at `/data`.
+3. Review the plan/region if desired and deploy. The Blueprint defaults to `2c-4g` in `oregon`; keep `numInstances: 1` because the worker and SQLite queue are intentionally single-writer.
+4. Open `https://<service-name>.onrender.com` once the health check at `/api/health` passes.
+
+Manual setup without the Blueprint is equivalent to creating a **Web Service** with runtime **Docker**, Dockerfile path `./Dockerfile`, build context `.`, health check path `/api/health`, a persistent disk mounted at `/data` (10 GB), and the environment variables from `render.yaml`. Do not split the API and worker into separate Render services—they cannot share the disk.
+
+Render-specific notes:
+
+- **Paid instance + disk required.** Render's free web service has no persistent disk and only 512 MB RAM, which is not enough for PyTorch/Demucs. Use the default `2c-4g` plan for headroom (4 GB+ RAM is recommended for full-length uploads), or lower it only for short clips.
+- **First build is slow and large.** The image installs CPU PyTorch and bakes the `htdemucs` weights during the Render build; later layers/builds are cached. Runtime separation needs no internet access.
+- **Deploys/restarts interrupt active work.** Attaching a disk disables zero-downtime deploys, so Render stops the old instance before starting the new one. Queued jobs persist on the disk; a job mid-separation is marked failed with retryable `WORKER_INTERRUPTED` on the next worker startup.
+- **Public URL, no auth.** Render provides HTTPS for the `onrender.com` domain, but Musix still has no built-in user authentication. Anyone with the URL can upload audio while the instance is running.
+
 ### Run on an NVIDIA GPU (optional)
 
 The CPU path is the tested default. The GPU override uses an NVIDIA device reservation and builds PyTorch from the CUDA wheel index:
@@ -211,6 +231,8 @@ All backend settings use the `MUSIX_` prefix and are read by both api and worker
 
 Frontend dev server: `VITE_API_PROXY` overrides the Vite `/api` proxy target (default `http://localhost:8080`).
 
+Render.com additionally uses `PORT` (injected by Render, default `10000`) and `MUSIX_STATIC_DIR` (set to `/app/frontend_dist` in the root `Dockerfile` so FastAPI serves the built SPA). Compose does not set `MUSIX_STATIC_DIR`; Nginx continues to serve the frontend there.
+
 ---
 
 ## Local development (without Compose)
@@ -349,6 +371,8 @@ docker compose -p musix-expiry down -v
 
 ```
 .
+├── Dockerfile                  # Render.com combined api + worker + SPA image
+├── render.yaml                 # Render Blueprint (one web service + persistent disk)
 ├── docker-compose.yml          # web + api + worker + test profiles
 ├── docker-compose.gpu.yml      # optional NVIDIA worker override
 ├── .env.example                # every Compose-exposed setting + defaults
@@ -362,6 +386,8 @@ docker compose -p musix-expiry down -v
 │   ├── app/
 │   │   ├── main.py             # app factory/entry
 │   │   ├── api.py              # routes, upload streaming, download, errors
+│   │   ├── frontend.py         # optional SPA hosting for single-container Render mode
+│   │   ├── render.py           # Render entrypoint: API + worker in one service
 │   │   ├── audio.py            # ffprobe + container/format helpers
 │   │   ├── validation.py       # filename + upload validation
 │   │   ├── schemas.py          # camelCase API models
@@ -373,7 +399,7 @@ docker compose -p musix-expiry down -v
 │   │   └── errors.py           # safe error code catalog
 │   └── tests/
 │       ├── test_api.py, test_validation.py, test_pipeline.py,
-│       │   test_db.py, test_cleanup.py   # 70 fast tests
+│       │   test_db.py, test_cleanup.py, test_frontend.py   # fast tests
 │       ├── test_real_demucs.py           # 4 real-model tests (marker: real)
 │       └── fixtures/                     # CC0 singing excerpt + README
 └── frontend/

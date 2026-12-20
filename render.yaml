@@ -1,0 +1,55 @@
+# Render.com Blueprint for Musix.
+#
+# Render persistent disks attach to one service only, and Musix keeps its
+# SQLite queue plus uploads/outputs under MUSIX_DATA_DIR (/data). The root
+# Dockerfile therefore runs the API, the single Demucs worker, and the built
+# React UI in one web service. Keep this at one instance: the worker and SQLite
+# queue are intentionally single-writer.
+services:
+  - type: web
+    name: musix
+    runtime: docker
+    plan: 2c-4g
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    numInstances: 1
+    autoDeployTrigger: commit
+    disk:
+      name: musix-data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - key: MUSIX_DATA_DIR
+        value: /data
+      - key: MUSIX_STATIC_DIR
+        value: /app/frontend_dist
+      - key: MUSIX_DEMUCS_DEVICE
+        value: cpu
+      - key: MUSIX_MAX_FILE_SIZE_MB
+        value: "50"
+      - key: MUSIX_MIN_DURATION_SECONDS
+        value: "1"
+      - key: MUSIX_MAX_DURATION_SECONDS
+        value: "600"
+      - key: MUSIX_MAX_QUEUE_SIZE
+        value: "8"
+      - key: MUSIX_PROCESSING_TIMEOUT_SECONDS
+        value: "1800"
+      - key: MUSIX_RETENTION_MINUTES
+        value: "60"
+      - key: MUSIX_UPLOAD_TTL_MINUTES
+        value: "60"
+      - key: MUSIX_SWEEPER_INTERVAL_SECONDS
+        value: "30"
+      - key: MUSIX_WORKER_POLL_INTERVAL_SECONDS
+        value: "1"
+      - key: MUSIX_MIN_FREE_DISK_MB
+        value: "512"
+      - key: MUSIX_MP3_BITRATE_DEFAULT
+        value: "192"
+      - key: MUSIX_ALLOWED_BITRATES
+        value: "128,192,256,320"
+      - key: MUSIX_LOG_LEVEL
+        value: INFO
