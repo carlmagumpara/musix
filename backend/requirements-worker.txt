@@ -1,0 +1,5 @@
+# PyTorch and torchaudio are installed first from TORCH_INDEX_URL in the Dockerfile.
+demucs==4.0.1
+# Demucs writes its stems through torchaudio.save, which needs a backend on
+# torchaudio 2.5.x. The soundfile wheel bundles libsndfile.
+soundfile==0.13.1

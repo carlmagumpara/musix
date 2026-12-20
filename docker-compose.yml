@@ -1,0 +1,111 @@
+name: musix
+
+x-musix-env: &musix-env
+  MUSIX_DATA_DIR: /data
+  MUSIX_MAX_FILE_SIZE_MB: "${MUSIX_MAX_FILE_SIZE_MB:-50}"
+  MUSIX_MIN_DURATION_SECONDS: "${MUSIX_MIN_DURATION_SECONDS:-1}"
+  MUSIX_MAX_DURATION_SECONDS: "${MUSIX_MAX_DURATION_SECONDS:-600}"
+  MUSIX_MAX_QUEUE_SIZE: "${MUSIX_MAX_QUEUE_SIZE:-8}"
+  MUSIX_PROCESSING_TIMEOUT_SECONDS: "${MUSIX_PROCESSING_TIMEOUT_SECONDS:-1800}"
+  MUSIX_RETENTION_MINUTES: "${MUSIX_RETENTION_MINUTES:-60}"
+  MUSIX_UPLOAD_TTL_MINUTES: "${MUSIX_UPLOAD_TTL_MINUTES:-60}"
+  MUSIX_SWEEPER_INTERVAL_SECONDS: "${MUSIX_SWEEPER_INTERVAL_SECONDS:-30}"
+  MUSIX_WORKER_POLL_INTERVAL_SECONDS: "${MUSIX_WORKER_POLL_INTERVAL_SECONDS:-1}"
+  MUSIX_MIN_FREE_DISK_MB: "${MUSIX_MIN_FREE_DISK_MB:-512}"
+  MUSIX_MP3_BITRATE_DEFAULT: "${MUSIX_MP3_BITRATE_DEFAULT:-192}"
+  MUSIX_ALLOWED_BITRATES: "${MUSIX_ALLOWED_BITRATES:-128,192,256,320}"
+  MUSIX_NORMALIZE_TARGET_LUFS: "${MUSIX_NORMALIZE_TARGET_LUFS:--16}"
+  MUSIX_NORMALIZE_PEAK_DB: "${MUSIX_NORMALIZE_PEAK_DB:--1}"
+  MUSIX_NORMALIZE_MAX_GAIN_DB: "${MUSIX_NORMALIZE_MAX_GAIN_DB:-12}"
+  MUSIX_NORMALIZE_SILENCE_THRESHOLD_LUFS: "${MUSIX_NORMALIZE_SILENCE_THRESHOLD_LUFS:--60}"
+  MUSIX_DEMUCS_MODEL: "${MUSIX_DEMUCS_MODEL:-htdemucs}"
+  MUSIX_DEMUCS_DEVICE: "${MUSIX_DEMUCS_DEVICE:-cpu}"
+  MUSIX_LOG_LEVEL: "${MUSIX_LOG_LEVEL:-INFO}"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  api:
+    <<: *hardening
+    build:
+      context: ./backend
+      target: api
+    image: musix-api:local
+    restart: unless-stopped
+    environment: *musix-env
+    volumes:
+      - musix_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  worker:
+    <<: *hardening
+    build:
+      context: ./backend
+      target: worker
+      args:
+        TORCH_INDEX_URL: "${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}"
+    image: musix-worker:local
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment: *musix-env
+    volumes:
+      - musix_data:/data
+    # Let an in-flight CPU job notice SIGTERM before Docker force-kills it.
+    stop_grace_period: 30s
+
+  web:
+    <<: *hardening
+    build:
+      context: ./frontend
+    image: musix-web:local
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${MUSIX_BIND_ADDRESS:-127.0.0.1}:${MUSIX_WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  api-test:
+    profiles: ["test"]
+    build:
+      context: ./backend
+      target: api-test
+    image: musix-api-test:local
+    environment: *musix-env
+
+  worker-test:
+    profiles: ["test"]
+    build:
+      context: ./backend
+      target: worker-test
+      args:
+        TORCH_INDEX_URL: "${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cpu}"
+    image: musix-worker-test:local
+    environment:
+      <<: *musix-env
+      MUSIX_RUN_REAL_DEMUCS: "1"
+      MUSIX_DEMUCS_DEVICE: "${MUSIX_TEST_DEMUCS_DEVICE:-cpu}"
+
+volumes:
+  musix_data:

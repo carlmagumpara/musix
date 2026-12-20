@@ -1,0 +1,21 @@
+# GPU override for NVIDIA hosts with the NVIDIA Container Toolkit installed.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+#
+# TORCH_INDEX_URL selects the CUDA build of PyTorch 2.5.1. The worker image
+# pre-downloads htdemucs during build, so the first build can take a while.
+
+services:
+  worker:
+    build:
+      args:
+        TORCH_INDEX_URL: "${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu121}"
+    environment:
+      MUSIX_DEMUCS_DEVICE: "cuda"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
