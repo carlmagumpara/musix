@@ -218,7 +218,7 @@ def test_completed_job_exposes_exactly_two_outputs_and_downloads(client, make_au
     assert body["progress"] == 100
     assert body["error"] is None
     assert [output["kind"] for output in body["outputs"]] == ["voice", "music"]
-    assert [output["filename"] for output in body["outputs"]] == [VOICE_FILENAME, MUSIC_FILENAME]
+    assert [output["filename"] for output in body["outputs"]] == ["tone-voice.mp3", "tone-bg.mp3"]
     assert [output["url"] for output in body["outputs"]] == [
         f"/api/jobs/{job_id}/download/voice",
         f"/api/jobs/{job_id}/download/music",
@@ -229,17 +229,17 @@ def test_completed_job_exposes_exactly_two_outputs_and_downloads(client, make_au
     assert inline_voice.status_code == 200
     assert inline_voice.content == b"VOICE-MP3-BYTES"
     assert inline_voice.headers["content-type"].startswith("audio/mpeg")
-    assert inline_voice.headers["content-disposition"] == 'inline; filename="voice_only.mp3"'
+    assert inline_voice.headers["content-disposition"] == 'inline; filename="tone-voice.mp3"'
     assert inline_voice.headers["cache-control"].startswith("private")
 
     attachment = client.get(f"/api/jobs/{job_id}/download/voice?download=true")
     assert attachment.status_code == 200
-    assert attachment.headers["content-disposition"] == 'attachment; filename="voice_only.mp3"'
+    assert attachment.headers["content-disposition"] == 'attachment; filename="tone-voice.mp3"'
 
     music = client.get(f"/api/jobs/{job_id}/download/music?download=true")
     assert music.status_code == 200
     assert music.content == b"MUSIC-MP3-BYTES"
-    assert music.headers["content-disposition"] == 'attachment; filename="background_music_only.mp3"'
+    assert music.headers["content-disposition"] == 'attachment; filename="tone-bg.mp3"'
     assert str(settings.data_dir) not in music.headers.get("content-disposition", "")
 
 

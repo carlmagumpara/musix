@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -33,6 +35,8 @@ from .validation import (
 logger = logging.getLogger("musix.api")
 
 DOWNLOAD_FILES = {"voice": VOICE_FILENAME, "music": MUSIC_FILENAME}
+DOWNLOAD_SUFFIXES = {"voice": "-voice.mp3", "music": "-bg.mp3"}
+_HEADER_UNSAFE = re.compile(r'["\\]')
 CHUNK_SIZE = 1024 * 1024
 MULTIPART_OVERHEAD_ALLOWANCE = 2 * 1024 * 1024
 
@@ -59,6 +63,12 @@ def _iso(timestamp: float | None) -> datetime | None:
     return datetime.fromtimestamp(timestamp, tz=timezone.utc)
 
 
+def _download_filename(original_filename: str | None, kind: str) -> str:
+    stem = Path(normalize_filename(original_filename)).stem or "audio"
+    stem = _HEADER_UNSAFE.sub("_", stem)
+    return f"{stem}{DOWNLOAD_SUFFIXES[kind]}"
+
+
 def _job_response(job: dict[str, Any]) -> JobResponse:
     job_id = job["id"]
     status = job["status"]
@@ -67,13 +77,13 @@ def _job_response(job: dict[str, Any]) -> JobResponse:
         outputs = [
             JobOutput(
                 kind="voice",
-                filename=VOICE_FILENAME,
+                filename=_download_filename(job["original_filename"], "voice"),
                 url=f"/api/jobs/{job_id}/download/voice",
                 duration_seconds=job["duration_seconds"],
             ),
             JobOutput(
                 kind="music",
-                filename=MUSIC_FILENAME,
+                filename=_download_filename(job["original_filename"], "music"),
                 url=f"/api/jobs/{job_id}/download/music",
                 duration_seconds=job["duration_seconds"],
             ),
@@ -317,8 +327,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 http_status=409,
             )
 
-        filename = DOWNLOAD_FILES[kind]
-        path = job_outputs_dir(settings, job_id) / filename
+        path = job_outputs_dir(settings, job_id) / DOWNLOAD_FILES[kind]
         if not path.is_file():
             logger.error("Output file missing for completed job %s", job_id)
             expire_job(store, settings, job_id)
@@ -327,7 +336,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return FileResponse(
             path,
             media_type="audio/mpeg",
-            filename=filename,
+            filename=_download_filename(job["original_filename"], kind),
             content_disposition_type="attachment" if download else "inline",
             headers={
                 "Cache-Control": "private, no-store, max-age=0",

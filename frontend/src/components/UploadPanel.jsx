@@ -123,7 +123,7 @@ export default function UploadPanel({
             <ArrowRightIcon size={18} />
           </button>
           <p className="process-note">
-            Creates <code>voice_only.mp3</code> and <code>background_music_only.mp3</code>, both
+            Creates <code>&lt;name&gt;-voice.mp3</code> and <code>&lt;name&gt;-bg.mp3</code>, both
             aligned to the original timing.
           </p>
         </div>

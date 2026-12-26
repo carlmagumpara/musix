@@ -2,8 +2,10 @@
 
 Musix is a self-hosted web app that separates the voice/vocals from the background music in one audio recording. Upload an **MP3, WAV, or M4A** file and download exactly two finished, synchronized MP3s:
 
-- `voice_only.mp3` — speech and vocals, isolated from the music
-- `background_music_only.mp3` — instrumental/backing music, with the voice separated out
+- `<name>-voice.mp3` — speech and vocals, isolated from the music
+- `<name>-bg.mp3` — instrumental/backing music, with the voice separated out
+
+`<name>` is the uploaded file's name without its extension (for example, `tone.wav` gives `tone-voice.mp3` and `tone-bg.mp3`).
 
 Separation uses the pretrained **Demucs `htdemucs`** model (real waveform-domain neural source separation, not filtering/EQ). Heavy work runs in a server-side worker; the browser only uploads, polls, previews, and plays results.
 
